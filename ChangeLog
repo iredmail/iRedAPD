@@ -1,3 +1,8 @@
+6.5:
+
+- Fix IPv4 SPF CIDR matching for non-zero subnet boundaries.
+  Thanks to @bagerthomas.
+
 6.4:
 
 - Support more special characters in email address.
