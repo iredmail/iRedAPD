@@ -380,9 +380,8 @@ def is_allowed_server_in_spf(sender_domain, ip):
 
     # Get CIDR networks
     if _ip_object.version == 4:
-        # if ip is `a.b.c.d`, then ip prefix is `a.`
-        _ipv4_prefix = ip.split('.', 1)[0] + '.'
-        _cidrs = [i for i in _ips if (i.startswith(_ipv4_prefix) and '.0/' in i)]
+        # Include all IPv4 CIDR networks, including non-zero subnet boundaries.
+        _cidrs = [i for i in _ips if ('.' in i and '/' in i)]
     elif _ip_object.version == 6:
         _cidrs = [i for i in _ips if (':' in i and '/' in i)]
 
