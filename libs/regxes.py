@@ -10,7 +10,7 @@ import re
 # Although many special characters are allowed in username part of email
 # address, but that doesn't mean it's a good idea/choice, please try to use
 # only letters `[a-z]` and `.-_` in username.
-regx_email = r'''[\w\-#'~][\w\-\.\+\=\/\&#'~\*]*@(?:\w(?:[\w-]{0,61}\w)?\.)+\w[\w-]{0,61}\w(?![\w-]|\.\.)'''
+regx_email = r'''[\w\-#'~][\w\-\.\+\=\/\&#'~\*]*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9][A-Za-z0-9-]{0,61}[A-Za-z0-9](?![A-Za-z0-9_-]|\.\.)'''
 cmp_email = re.compile(regx_email, re.IGNORECASE | re.DOTALL | re.ASCII)
 
 # Domain name
