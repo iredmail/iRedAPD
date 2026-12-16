@@ -44,6 +44,7 @@ class TestRegxEmail(unittest.TestCase):
             'user/folder@example.com',   # Slash (sub-folder)
             'user&test@example.com',     # Ampersand
             'user=rewrite@example.com',  # Equals (SRS)
+            'user*name@example.com',     # Asterisk
         ]
         for email in valid_emails:
             with self.subTest(email=email):
@@ -76,6 +77,7 @@ class TestRegxEmail(unittest.TestCase):
             'user@example.co.uk',         # Multi-part TLD
             'user@a.co',                  # Short
             'user@123example.com',        # Numeric prefix
+            'user@xn--bcher-kva.example.com',  # Punycode label
         ]
         for email in valid_emails:
             with self.subTest(email=email):
@@ -287,6 +289,13 @@ class TestRegxEmailEdgeCases(unittest.TestCase):
     def test_email_within_text(self):
         """Test email matching within larger text"""
         text = 'Contact us at support@example.com for help'
+        match = cmp_email.search(text)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(), 'support@example.com')
+
+    def test_email_followed_by_sentence_period(self):
+        """Test email at the end of a sentence"""
+        text = 'Contact us at support@example.com.'
         match = cmp_email.search(text)
         self.assertIsNotNone(match)
         self.assertEqual(match.group(), 'support@example.com')
