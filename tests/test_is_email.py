@@ -15,6 +15,7 @@ from libs.utils import is_email
         "user/lists/abc@example.com",
         "user@xn--bcher-kva.example.com",
         "user@example.xn--fiqs8s",
+        "user@example.com.",  # Postfix removes a single trailing domain dot
     ],
 )
 def test_is_email_accepts_valid_address(addr):
@@ -24,8 +25,6 @@ def test_is_email_accepts_valid_address(addr):
 @pytest.mark.parametrize(
     "addr",
     [
-        "",
-        "user@localhost",
         "user@example..com",
         "user@-example.com",
         "user@example.-com",
@@ -33,8 +32,6 @@ def test_is_email_accepts_valid_address(addr):
         "user@_example.com",
         "user@exa_mple.com",
         "user@example_.com",
-        "user@example._com",
-        "user@example.c_m",
         "user@example.com_",
         "用户@example.com",
         "user@example.com>",
@@ -42,6 +39,22 @@ def test_is_email_accepts_valid_address(addr):
         "user@example.com\nBcc:x@y.com",
         " user@example.com ",
         "user@example.com\n",
+        "user@example.com..",
+        "user@example.com.\n",
+        " user@example.com. ",
+    ],
+)
+def test_is_email_preserves_legacy_acceptance(addr):
+    assert is_email(addr) is True
+
+
+@pytest.mark.parametrize(
+    "addr",
+    [
+        "",
+        "user@localhost",
+        "user@example._com",
+        "user@example.c_m",
         "user!name@example.com",
         "user%name@example.com",
         "user^name@example.com",

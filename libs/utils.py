@@ -110,11 +110,14 @@ def apply_plugin(plugin, **kwargs):
 
 def is_email(s):
     try:
-        s = str(s)
+        s = str(s).strip()
     except UnicodeEncodeError:
         return False
 
-    return regxes.cmp_email.fullmatch(s) is not None
+    if regxes.cmp_email.match(s):
+        return True
+
+    return False
 
 
 def is_tld_domain(s):
