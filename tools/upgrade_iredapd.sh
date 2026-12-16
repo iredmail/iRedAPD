@@ -566,9 +566,15 @@ if ! echo ${ROOTDIR} | grep 'iRedAPD.*/tools' >/dev/null; then
     exit 255
 fi
 
-mkdir /tmp/iredapd/ 2>/dev/null
-cp -f ${ROOTDIR}/../SQL/*sql /tmp/iredapd
-chmod -R 0555 /tmp/iredapd
+IREDAPD_TMPDIR="$(mktemp -d /tmp/iredapd.XXXXXXXXXX)"
+if [ X"$?" != X"0" ]; then
+    echo "<<< ERROR >>> Failed to create temporary directory. Exit."
+    exit 255
+fi
+trap 'rm -rf "${IREDAPD_TMPDIR}"' EXIT
+
+cp -f ${ROOTDIR}/../SQL/*sql "${IREDAPD_TMPDIR}/"
+chmod -R 0555 "${IREDAPD_TMPDIR}"
 
 #
 # Require SQL root password to create `iredapd` database.
@@ -579,10 +585,6 @@ if ! grep '^iredapd_db_' ${IREDAPD_CONF_PY} &>/dev/null; then
     export IREDAPD_DB_USER='iredapd'
     export IREDAPD_DB_PASSWD="$(${RANDOM_STRING})"
 
-    mkdir /tmp/iredapd/ 2>/dev/null
-    cp -f ${ROOTDIR}/../SQL/*sql /tmp/iredapd
-    chmod -R 0555 /tmp/iredapd
-
     # Check backend.
     if egrep '^backend.*(mysql|ldap)' ${IREDAPD_CONF_PY} &>/dev/null; then
         export IREDAPD_DB_PORT='3306'
@@ -592,10 +594,10 @@ if ! grep '^iredapd_db_' ${IREDAPD_CONF_PY} &>/dev/null; then
 CREATE DATABASE IF NOT EXISTS ${IREDAPD_DB_NAME} DEFAULT CHARACTER SET utf8 COLLATE utf8_general_ci;
 USE ${IREDAPD_DB_NAME};
 
-SOURCE /tmp/iredapd/iredapd.mysql;
-SOURCE /tmp/iredapd/enable_global_greylisting.sql;
-SOURCE /tmp/iredapd/greylisting_whitelist_domains.sql;
-SOURCE /tmp/iredapd/wblist_rdns.sql;
+SOURCE ${IREDAPD_TMPDIR}/iredapd.mysql;
+SOURCE ${IREDAPD_TMPDIR}/enable_global_greylisting.sql;
+SOURCE ${IREDAPD_TMPDIR}/greylisting_whitelist_domains.sql;
+SOURCE ${IREDAPD_TMPDIR}/wblist_rdns.sql;
 
 GRANT ALL ON ${IREDAPD_DB_NAME}.* TO "${IREDAPD_DB_USER}"@"localhost" IDENTIFIED BY "${IREDAPD_DB_PASSWD}";
 FLUSH PRIVILEGES;
@@ -612,10 +614,10 @@ ALTER DATABASE ${IREDAPD_DB_NAME} OWNER TO ${IREDAPD_DB_USER};
 \c ${IREDAPD_DB_NAME};
 
 -- Import SQL templates
-\i /tmp/iredapd/iredapd.pgsql;
-\i /tmp/iredapd/enable_global_greylisting.sql;
-\i /tmp/iredapd/greylisting_whitelist_domains.sql;
-\i /tmp/iredapd/wblist_rdns.sql;
+\i ${IREDAPD_TMPDIR}/iredapd.pgsql;
+\i ${IREDAPD_TMPDIR}/enable_global_greylisting.sql;
+\i ${IREDAPD_TMPDIR}/greylisting_whitelist_domains.sql;
+\i ${IREDAPD_TMPDIR}/wblist_rdns.sql;
 
 -- Grant permissions
 GRANT ALL ON greylisting, greylisting_tracking, greylisting_whitelists, greylisting_whitelist_domains TO ${IREDAPD_DB_USER};
@@ -628,8 +630,6 @@ EOF
 
         su - ${PGSQL_SYS_USER} -c "echo 'localhost:*:*:${IREDAPD_DB_USER}:${IREDAPD_DB_PASSWD}' >> ~/.pgpass"
     fi
-
-    rm -rf /tmp/iredapd
 fi
 
 #
@@ -679,10 +679,10 @@ EOF
         ${psql_conn} -c "\d+ ${_table}" | grep "\<${_column}\>" &>/dev/null
 
         if [ X"$?" != X'0' ]; then
-            cp ${_file} /tmp/iredapd.pgsql
-            chmod 0555 /tmp/iredapd.pgsql
-            ${psql_conn} -c "\i /tmp/iredapd.pgsql;"
-            rm -f /tmp/iredapd.pgsql
+            cp ${_file} "${IREDAPD_TMPDIR}/iredapd.pgsql"
+            chmod 0555 "${IREDAPD_TMPDIR}/iredapd.pgsql"
+            ${psql_conn} -c "\i ${IREDAPD_TMPDIR}/iredapd.pgsql;"
+            rm -f "${IREDAPD_TMPDIR}/iredapd.pgsql"
         fi
     fi
 }
@@ -700,31 +700,31 @@ add_new_pgsql_tables() {
     ${psql_conn} -c "${sql_statement}" &>/dev/null
 
     if [ X"$?" != X'0' ]; then
-        cp ${ROOTDIR}/../SQL/update/${sql_file} /tmp/
-        chmod 0555 /tmp/${sql_file}
-        ${psql_conn} -c "\i /tmp/${sql_file}"
-        rm -f /tmp/${sql_file}
+        cp ${ROOTDIR}/../SQL/update/${sql_file} "${IREDAPD_TMPDIR}/${sql_file}"
+        chmod 0555 "${IREDAPD_TMPDIR}/${sql_file}"
+        ${psql_conn} -c "\i ${IREDAPD_TMPDIR}/${sql_file}"
+        rm -f "${IREDAPD_TMPDIR}/${sql_file}"
     fi
 }
 
 
 if egrep '^backend.*(mysql|ldap)' ${IREDAPD_CONF_PY} &>/dev/null; then
-    cp -f ${ROOTDIR}/../SQL/iredapd.mysql /tmp/
+    cp -f ${ROOTDIR}/../SQL/iredapd.mysql "${IREDAPD_TMPDIR}/"
 
     existing_sql_tables="$(${mysql_conn} -e "show tables")"
 
     echo "* Add new SQL tables - if there's any"
-    ${mysql_conn} -e "SOURCE /tmp/iredapd.mysql"
+    ${mysql_conn} -e "SOURCE ${IREDAPD_TMPDIR}/iredapd.mysql"
 
     #
     # `greylisting_whitelist_domains`
     #
     echo "${existing_sql_tables}" | grep '\<greylisting_whitelist_domains\>' &>/dev/null
     if [ X"$?" != X'0' ]; then
-        cp -f ${ROOTDIR}/../SQL/greylisting_whitelist_domains.sql /tmp/
-        chmod 0555 /tmp/greylisting_whitelist_domains.sql
-        ${mysql_conn} -e "SOURCE /tmp/greylisting_whitelist_domains.sql"
-        rm -f /tmp/greylisting_whitelist_domains.sql &>/dev/null
+        cp -f ${ROOTDIR}/../SQL/greylisting_whitelist_domains.sql "${IREDAPD_TMPDIR}/"
+        chmod 0555 "${IREDAPD_TMPDIR}/greylisting_whitelist_domains.sql"
+        ${mysql_conn} -e "SOURCE ${IREDAPD_TMPDIR}/greylisting_whitelist_domains.sql"
+        rm -f "${IREDAPD_TMPDIR}/greylisting_whitelist_domains.sql" &>/dev/null
     fi
 
     #
@@ -753,10 +753,10 @@ EOF
     #
     echo "${existing_sql_tables}" | grep '\<wblist_rdns\>' &>/dev/null
     if [ X"$?" != X'0' ]; then
-        cp -f ${ROOTDIR}/../SQL/wblist_rdns.sql /tmp/
-        chmod 0555 /tmp/wblist_rdns.sql
-        ${mysql_conn} -e "SOURCE /tmp/wblist_rdns.sql"
-        rm -f /tmp/wblist_rdns.sql &>/dev/null
+        cp -f ${ROOTDIR}/../SQL/wblist_rdns.sql "${IREDAPD_TMPDIR}/"
+        chmod 0555 "${IREDAPD_TMPDIR}/wblist_rdns.sql"
+        ${mysql_conn} -e "SOURCE ${IREDAPD_TMPDIR}/wblist_rdns.sql"
+        rm -f "${IREDAPD_TMPDIR}/wblist_rdns.sql" &>/dev/null
     fi
 
     # iRedAPD-2.3: new column `throttle_tracking.last_notify_time`
@@ -1098,8 +1098,6 @@ perl -pi -e 's#(.*)/usr/local/bin/python2 (.*/opt/iredapd/tools/.*)#${1}$ENV{CMD
 #------------------------------
 # Clean up.
 #
-rm -rf /tmp/iredapd* &>/dev/null
-
 # Remove `*.pyc` files.
 cd ${IREDAPD_ROOT_DIR} && find . -name '*.pyc' | xargs rm -f {} &>/dev/null
 
