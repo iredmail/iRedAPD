@@ -78,6 +78,8 @@ class TestRegxEmail(unittest.TestCase):
             'user@a.co',                  # Short
             'user@123example.com',        # Numeric prefix
             'user@xn--bcher-kva.example.com',  # Punycode label
+            'user@example.xn--fiqs8s',    # Punycode TLD
+            'user@example.c-om',          # Hyphen inside TLD label
         ]
         for email in valid_emails:
             with self.subTest(email=email):
@@ -136,11 +138,13 @@ class TestRegxEmail(unittest.TestCase):
         self.assertIsNone(cmp_email.search('user@example-.com'))  # Hyphen at end
         self.assertIsNone(cmp_email.search('user@example.-com'))  # Hyphen after dot
 
-    def test_invalid_tld_hyphen(self):
-        """Reject TLD containing hyphen"""
+    def test_tld_hyphen_position(self):
+        """Reject TLD with hyphen at start or end; allow hyphen inside"""
+        self.assertIsNotNone(cmp_email.search('user@example.c-om'))
+
         invalid_emails = [
-            'user@example.c-om',
             'user@example.-com',
+            'user@example.com-',
         ]
         for email in invalid_emails:
             with self.subTest(email=email):

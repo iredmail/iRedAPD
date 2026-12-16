@@ -14,6 +14,7 @@ from libs.utils import is_email
         "user*name@example.com",
         "user/lists/abc@example.com",
         "user@xn--bcher-kva.example.com",
+        "user@example.xn--fiqs8s",
     ],
 )
 def test_is_email_accepts_valid_address(addr):
@@ -27,7 +28,8 @@ def test_is_email_accepts_valid_address(addr):
         "user@localhost",
         "user@example..com",
         "user@-example.com",
-        "user@example.c-om",
+        "user@example.-com",
+        "user@example.com-",
         "用户@example.com",
         "user@example.com>",
         "user@example.com@evil.com",
