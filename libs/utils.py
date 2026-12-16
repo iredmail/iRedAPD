@@ -114,8 +114,7 @@ def is_email(s):
     except UnicodeEncodeError:
         return False
 
-    # Not contain invalid characters and match regular expression
-    if not set(s) & set(r'!$%^*() ') and regxes.cmp_email.match(s):
+    if regxes.cmp_email.match(s):
         return True
 
     return False

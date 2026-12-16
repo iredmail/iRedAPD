@@ -9,6 +9,7 @@ else
 fi
 
 py.test test_regxes.py
+py.test test_is_email.py
 
 # Make sure custom config file exists.
 touch ${ROOTDIR}/tsettings.py

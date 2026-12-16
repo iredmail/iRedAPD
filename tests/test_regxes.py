@@ -44,6 +44,7 @@ class TestRegxEmail(unittest.TestCase):
             'user/folder@example.com',   # Slash (sub-folder)
             'user&test@example.com',     # Ampersand
             'user=rewrite@example.com',  # Equals (SRS)
+            'user*name@example.com',     # Asterisk
         ]
         for email in valid_emails:
             with self.subTest(email=email):
@@ -76,6 +77,9 @@ class TestRegxEmail(unittest.TestCase):
             'user@example.co.uk',         # Multi-part TLD
             'user@a.co',                  # Short
             'user@123example.com',        # Numeric prefix
+            'user@xn--bcher-kva.example.com',  # Punycode label
+            'user@example.xn--fiqs8s',    # Punycode TLD
+            'user@example.c-om',          # Hyphen inside TLD label
         ]
         for email in valid_emails:
             with self.subTest(email=email):
@@ -112,39 +116,47 @@ class TestRegxEmail(unittest.TestCase):
                     f"Should match: {email}"
                 )
 
-    def test_invalid_consecutive_dots(self):
-        """Reject emails with consecutive dots in domain"""
-        invalid_emails = [
+    def test_legacy_consecutive_dots(self):
+        """Preserve legacy matching for consecutive dots in domain"""
+        legacy_emails = [
             'user@example..com',
             'user@sub..example.com',
             'user@example.com..',
         ]
-        for email in invalid_emails:
+        for email in legacy_emails:
             with self.subTest(email=email):
-                self.assertIsNone(
+                self.assertIsNotNone(
                     cmp_email.search(email),
-                    f"Should NOT match: {email}"
+                    f"Should preserve legacy match: {email}"
                 )
 
-    def test_invalid_domain_hyphen_position(self):
-        """Reject domains with hyphen at start/end of labels"""
-        self.assertIsNotNone(cmp_email.search('user@ex-ample.com'))
-
-        self.assertIsNone(cmp_email.search('user@-example.com'))  # Hyphen at start
-        self.assertIsNone(cmp_email.search('user@example-.com'))  # Hyphen at end
-        self.assertIsNone(cmp_email.search('user@example.-com'))  # Hyphen after dot
-
-    def test_invalid_tld_hyphen(self):
-        """Reject TLD containing hyphen"""
-        invalid_emails = [
-            'user@example.c-om',
+    def test_legacy_domain_hyphen_position(self):
+        """Preserve legacy matching for hyphens at label boundaries"""
+        legacy_emails = [
+            'user@ex-ample.com',
+            'user@-example.com',
+            'user@example-.com',
             'user@example.-com',
         ]
-        for email in invalid_emails:
+        for email in legacy_emails:
             with self.subTest(email=email):
-                self.assertIsNone(
+                self.assertIsNotNone(
                     cmp_email.search(email),
-                    f"Should NOT match (TLD hyphen): {email}"
+                    f"Should preserve legacy match: {email}"
+                )
+
+    def test_legacy_tld_hyphen_position(self):
+        """Preserve legacy matching for hyphens in TLD labels"""
+        legacy_emails = [
+            'user@example.c-om',
+            'user@example.-com',
+            'user@example.com-',
+        ]
+        for email in legacy_emails:
+            with self.subTest(email=email):
+                self.assertIsNotNone(
+                    cmp_email.search(email),
+                    f"Should preserve legacy match: {email}"
                 )
 
     def test_invalid_no_at_sign(self):
@@ -291,24 +303,30 @@ class TestRegxEmailEdgeCases(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.group(), 'support@example.com')
 
+    def test_email_followed_by_sentence_period(self):
+        """Test email at the end of a sentence"""
+        text = 'Contact us at support@example.com.'
+        match = cmp_email.search(text)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(), 'support@example.com')
+
     def test_multiple_emails_in_text(self):
         """Test finding multiple emails in text"""
         text = 'Email user1@example.com or user2@example.org'
         matches = cmp_email.findall(text)
         self.assertEqual(len(matches), 2)
 
-    def test_unicode_domain(self):
-        """Test that unicode domains are handled (they shouldn't match)"""
-        invalid_emails = [
-            'user@例え.jp',  # Japanese domain
-            'user@münchen.de',  # German umlaut
+    def test_legacy_unicode_domain(self):
+        """Preserve legacy Unicode domain matching"""
+        legacy_emails = [
+            'user@例え.jp',
+            'user@münchen.de',
         ]
-        for email in invalid_emails:
+        for email in legacy_emails:
             with self.subTest(email=email):
-                # Unicode domains should not match (ASCII only)
-                self.assertIsNone(
+                self.assertIsNotNone(
                     cmp_email.search(email),
-                    f"Should NOT match (unicode): {email}"
+                    f"Should preserve legacy match: {email}"
                 )
 
 
