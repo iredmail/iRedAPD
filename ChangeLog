@@ -1,3 +1,8 @@
+6.6:
+
+- Allow `*` and `%` in email address local part.
+- Fix SQL `LIKE` wildcard expansion in per-user alias checks.
+
 6.5:
 
 - Fix IPv4 SPF CIDR matching for non-zero subnet boundaries.
