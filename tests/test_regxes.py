@@ -45,6 +45,7 @@ class TestRegxEmail(unittest.TestCase):
             'user&test@example.com',     # Ampersand
             'user=rewrite@example.com',  # Equals (SRS)
             'user*name@example.com',     # Asterisk
+            'user%name@example.com',     # Percent (RFC compliant)
         ]
         for email in valid_emails:
             with self.subTest(email=email):
