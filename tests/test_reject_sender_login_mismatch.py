@@ -1,4 +1,9 @@
+import sqlite3
+
+import pytest
+
 from libs import SMTP_ACTIONS
+from plugins import reject_sender_login_mismatch as plugin
 import settings
 from tests import utils
 from tests import tdata
@@ -142,3 +147,40 @@ if settings.backend != 'ldap':
         action = utils.send_policy(s)
 
         assert action == 'DUNNO'
+
+
+@pytest.mark.parametrize(
+    "sasl_username, forwarding, expected",
+    [
+        ("%@example.com", "user+tag@example.com", SMTP_ACTIONS['reject_sender_login_mismatch']),
+        ("user_name@example.com", "userXname+tag@example.com", SMTP_ACTIONS['reject_sender_login_mismatch']),
+        ("user@example.com", "user+tag@example.com", "DUNNO"),
+        ("user%@example.com", "user%+tag@example.com", "DUNNO"),
+        ("user_name@example.com", "user_name+tag@example.com", "DUNNO"),
+    ],
+)
+def test_per_user_alias_like_escapes_sasl_username(monkeypatch, sasl_username, forwarding, expected):
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE forwardings (address TEXT, forwarding TEXT, is_alias INTEGER)")
+    conn.execute(
+        "INSERT INTO forwardings VALUES (?, ?, 1)",
+        ("alias@example.com", forwarding),
+    )
+
+    monkeypatch.setattr(plugin.settings, "backend", "mysql")
+    monkeypatch.setattr(plugin, "is_strict", True)
+    monkeypatch.setattr(plugin, "allow_list_member", False)
+    monkeypatch.setattr(plugin, "allowed_senders", [])
+    monkeypatch.setattr(plugin.utils, "execute_sql", lambda _conn, sql: conn.execute(sql))
+
+    action = plugin.restriction(
+        sasl_username=sasl_username,
+        sasl_username_domain="example.com",
+        sender_without_ext="alias@example.com",
+        recipient_domain="external.com",
+        client_address="192.0.2.1",
+        conn_vmail=conn,
+    )
+
+    conn.close()
+    assert action == expected
