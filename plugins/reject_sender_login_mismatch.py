@@ -282,12 +282,13 @@ def restriction(**kwargs):
         elif settings.backend in ['mysql', 'pgsql']:
             if is_strict:
                 # Get per-user alias addresses
+                _safe_sasl_username_user = real_sasl_username_user.replace('!', '!!').replace('%', '!%').replace('_', '!_')
                 sql = """SELECT address
                            FROM forwardings
-                          WHERE address=%s AND (forwarding=%s OR forwarding LIKE %s) AND is_alias=1
+                          WHERE address=%s AND (forwarding=%s OR forwarding LIKE %s ESCAPE '!') AND is_alias=1
                           LIMIT 1""" % (sqlquote(sender),
                                         sqlquote(real_sasl_username),
-                                        sqlquote(real_sasl_username_user + '+%%@' + sasl_username_domain))
+                                        sqlquote(_safe_sasl_username_user + '+%%@' + sasl_username_domain))
                 logger.debug('[SQL] query per-user alias address: \n%s' % sql)
 
                 qr = utils.execute_sql(conn_vmail, sql)
