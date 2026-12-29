@@ -3,8 +3,6 @@ import asynchat
 import asyncore
 import socket
 
-from web import sqlquote
-
 import settings # type: ignore
 from libs import SMTP_ACTIONS, TCP_REPLIES, SMTP_SESSION_ATTRIBUTES
 from libs import utils, srslib
@@ -247,11 +245,11 @@ class SRS(asynchat.async_chat):
                     possible_domains += [_part1, _part2]
 
                 engine_iredapd = self.db_conns['engine_iredapd']
-                sql = """SELECT id FROM srs_exclude_domains WHERE domain IN %s LIMIT 1""" % sqlquote(list(possible_domains))
+                sql = """SELECT id FROM srs_exclude_domains WHERE domain IN :possible_domains LIMIT 1"""
                 logger.debug("{} [SQL] Query srs_exclude_domains: {}".format(self.log_prefix, sql))
 
                 try:
-                    qr = utils.execute_sql(engine_iredapd, sql)
+                    qr = utils.execute_sql(engine_iredapd, sql, params={'possible_domains': possible_domains})
                     sql_record = qr.fetchone()
                     logger.debug("{} [SQL] Query result: {}".format(self.log_prefix, sql_record))
                 except Exception as e:

@@ -36,7 +36,6 @@
 #
 #   sql> INSERT INTO wblist_rdns (rdns, wb) VALUES ('.example.com', 'W');
 
-from web import sqlquote
 from libs import utils
 from libs.logger import logger
 from libs import SMTP_ACTIONS
@@ -80,10 +79,10 @@ def restriction(**kwargs):
     # Query whitelist
     sql = """SELECT rdns
                FROM wblist_rdns
-              WHERE rdns IN %s AND wb='W'
-              LIMIT 1""" % sqlquote(_policy_rdns_names)
+              WHERE rdns IN :rdns_names AND wb='W'
+              LIMIT 1"""
     logger.debug('[SQL] Query whitelisted rDNS names: \n%s' % sql)
-    qr = utils.execute_sql(engine_iredapd, sql)
+    qr = utils.execute_sql(engine_iredapd, sql, params={'rdns_names': _policy_rdns_names})
     record = qr.fetchone()
     if record:
         rdns = str(record[0]).lower()
@@ -95,10 +94,10 @@ def restriction(**kwargs):
     # Query blacklist
     sql = """SELECT rdns
                FROM wblist_rdns
-              WHERE rdns IN %s AND wb='B'
-              LIMIT 1""" % sqlquote(_policy_rdns_names)
+              WHERE rdns IN :rdns_names AND wb='B'
+              LIMIT 1"""
     logger.debug('[SQL] Query blacklisted rDNS names: \n%s' % sql)
-    qr = utils.execute_sql(engine_iredapd, sql)
+    qr = utils.execute_sql(engine_iredapd, sql, params={'rdns_names': _policy_rdns_names})
     record = qr.fetchone()
     if record:
         rdns = str(record[0]).lower()

@@ -1,6 +1,5 @@
 # Used by plugin: amavisd_wblist
 
-from web import sqlquote
 from libs import utils
 from libs.logger import logger
 
@@ -11,8 +10,8 @@ def create_mailaddr(engine_amavisd, addresses) -> bool:
         if addr_type in utils.MAILADDR_PRIORITIES:
             priority = utils.MAILADDR_PRIORITIES[addr_type]
             try:
-                sql = "INSERT INTO mailaddr (email, priority) VALUES ({}, {})".format(sqlquote(addr), sqlquote(priority))
-                utils.execute_sql(engine_amavisd, sql)
+                sql = "INSERT INTO mailaddr (email, priority) VALUES (:address, :priority)"
+                utils.execute_sql(engine_amavisd, sql, params={'address': addr, 'priority': priority})
             except:
                 pass
 
@@ -24,12 +23,15 @@ def create_user(engine_amavisd, account, return_record=True):
     addr_type = utils.is_valid_amavisd_address(account)
     try:
         # Use policy_id=0 to make sure it's not linked to any policy.
-        sql = "INSERT INTO users (policy_id, email, priority) VALUES (%d, '%s', %d)" % (0, account, utils.MAILADDR_PRIORITIES[addr_type])
-        utils.execute_sql(engine_amavisd, sql)
+        sql = "INSERT INTO users (policy_id, email, priority) VALUES (0, :account, :priority)"
+        utils.execute_sql(engine_amavisd, sql, params={
+            'account': account,
+            'priority': utils.MAILADDR_PRIORITIES[addr_type],
+        })
 
         if return_record:
-            sql = "SELECT id, priority, policy_id, email FROM users WHERE email='%s' LIMIT 1" % account
-            qr = utils.execute_sql(engine_amavisd, sql)
+            sql = "SELECT id, priority, policy_id, email FROM users WHERE email=:account LIMIT 1"
+            qr = utils.execute_sql(engine_amavisd, sql, params={'account': account})
             sql_record = qr.fetchone()
             return (True, sql_record)
         else:
@@ -42,9 +44,9 @@ def get_user_record(engine_amavisd, account, create_if_missing=True):
     try:
         sql = """SELECT id, priority, policy_id, email
                    FROM users
-                  WHERE email='%s'
-                  LIMIT 1""" % account
-        qr = utils.execute_sql(engine_amavisd, sql)
+                  WHERE email=:account
+                  LIMIT 1"""
+        qr = utils.execute_sql(engine_amavisd, sql, params={'account': account})
         sql_record = qr.fetchall()
 
         if sql_record:
@@ -147,10 +149,10 @@ def add_wblist(engine_amavisd,
     # Delete old records
     if flush_before_import:
         # user_id = wblist.rid
-        utils.execute_sql(engine_amavisd, 'DELETE FROM wblist WHERE rid=%s' % sqlquote(user_id))
+        utils.execute_sql(engine_amavisd, 'DELETE FROM wblist WHERE rid=:user_id', params={'user_id': user_id})
 
         # user_id = outbound_wblist.sid
-        utils.execute_sql(engine_amavisd, 'DELETE FROM outbound_wblist WHERE sid=%s' % sqlquote(user_id))
+        utils.execute_sql(engine_amavisd, 'DELETE FROM outbound_wblist WHERE sid=:user_id', params={'user_id': user_id})
 
     if not all_addresses:
         return (True, )
@@ -161,8 +163,8 @@ def add_wblist(engine_amavisd,
     # Get `mailaddr.id` of senders
     sender_records = {}
     if sender_addresses:
-        sql = "SELECT id, email FROM mailaddr WHERE email IN %s" % sqlquote(list(sender_addresses))
-        qr = utils.execute_sql(engine_amavisd, sql)
+        sql = "SELECT id, email FROM mailaddr WHERE email IN :addresses"
+        qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': list(sender_addresses)})
         sql_records = qr.fetchall()
         for r in sql_records:
             (_id, _email) = r
@@ -172,8 +174,8 @@ def add_wblist(engine_amavisd,
     # Get `mailaddr.id` of recipients
     rcpt_records = {}
     if rcpt_addresses:
-        sql = "SELECT id, email FROM mailaddr WHERE email IN %s" % sqlquote(list(rcpt_addresses))
-        qr = utils.execute_sql(engine_amavisd, sql)
+        sql = "SELECT id, email FROM mailaddr WHERE email IN :addresses"
+        qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': list(rcpt_addresses)})
         sql_records = qr.fetchall()
 
         for r in sql_records:
@@ -184,12 +186,18 @@ def add_wblist(engine_amavisd,
     # Remove existing records of current submitted records then insert new.
     try:
         if sender_records:
-            sql = "DELETE FROM wblist WHERE rid=%d AND sid IN %s" % (user_id, sqlquote(list(sender_records.values())))
-            utils.execute_sql(engine_amavisd, sql)
+            sql = "DELETE FROM wblist WHERE rid=:user_id AND sid IN :sender_ids"
+            utils.execute_sql(engine_amavisd, sql, params={
+                'user_id': user_id,
+                'sender_ids': list(sender_records.values()),
+            })
 
         if rcpt_records:
-            sql = "DELETE FROM outbound_wblist WHERE sid=%d AND rid IN %s" % (user_id, sqlquote(list(rcpt_records.values())))
-            utils.execute_sql(engine_amavisd, sql)
+            sql = "DELETE FROM outbound_wblist WHERE sid=:user_id AND rid IN :recipient_ids"
+            utils.execute_sql(engine_amavisd, sql, params={
+                'user_id': user_id,
+                'recipient_ids': list(rcpt_records.values()),
+            })
     except Exception as e:
         return (False, e)
 
@@ -220,18 +228,18 @@ def add_wblist(engine_amavisd,
         if values:
             for v in values:
                 try:
-                    utils.execute_sql(engine_amavisd, "INSERT INTO wblist (sid, rid, wb) VALUES ({}, {}, {})".format(sqlquote(v['sid']),
-                                                                                                sqlquote(v['rid']),
-                                                                                                sqlquote(v['wb'])))
+                    utils.execute_sql(engine_amavisd,
+                                      "INSERT INTO wblist (sid, rid, wb) VALUES (:sid, :rid, :wb)",
+                                      params=v)
                 except Exception as e:
                     logger.error(e)
 
         if rcpt_values:
             for v in rcpt_values:
                 try:
-                    utils.execute_sql(engine_amavisd, "INSERT INTO outbound_wblist (sid, rid, wb) VALUES ({}, {}, {})".format(sqlquote(v['sid']),
-                                                                                                         sqlquote(v['rid']),
-                                                                                                         sqlquote(v['wb'])))
+                    utils.execute_sql(engine_amavisd,
+                                      "INSERT INTO outbound_wblist (sid, rid, wb) VALUES (:sid, :rid, :wb)",
+                                      params=v)
                 except Exception as e:
                     logger.error(e)
 
@@ -292,8 +300,8 @@ def delete_wblist(engine_amavisd,
         if wl_senders:
             sids = []
 
-            sql = "SELECT id, email FROM mailaddr WHERE email in %s" % sqlquote(wl_senders)
-            qr = utils.execute_sql(engine_amavisd, sql)
+            sql = "SELECT id, email FROM mailaddr WHERE email IN :addresses"
+            qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': wl_senders})
             sql_records = qr.fetchall()
 
             for r in sql_records:
@@ -302,13 +310,15 @@ def delete_wblist(engine_amavisd,
                 wl_smails.append(utils.bytes2str(_email))
 
             if sids:
-                utils.execute_sql(engine_amavisd, "DELETE FROM wblist WHERE rid={} AND sid IN {} AND wb='W'".format(sqlquote(user_id), sqlquote(sids)))
+                utils.execute_sql(engine_amavisd,
+                                  "DELETE FROM wblist WHERE rid=:user_id AND sid IN :record_ids AND wb='W'",
+                                  params={'user_id': user_id, 'record_ids': sids})
 
         if bl_senders:
             sids = []
 
-            sql = "SELECT id, email FROM mailaddr WHERE email IN %s" % sqlquote(bl_senders)
-            qr = utils.execute_sql(engine_amavisd, sql)
+            sql = "SELECT id, email FROM mailaddr WHERE email IN :addresses"
+            qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': bl_senders})
             sql_records = qr.fetchall()
 
             for r in sql_records:
@@ -317,13 +327,15 @@ def delete_wblist(engine_amavisd,
                 bl_smails.append(utils.bytes2str(_email))
 
             if sids:
-                utils.execute_sql(engine_amavisd, "DELETE FROM wblist WHERE rid={} AND sid IN {} AND wb='B'".format(sqlquote(user_id), sqlquote(sids)))
+                utils.execute_sql(engine_amavisd,
+                                  "DELETE FROM wblist WHERE rid=:user_id AND sid IN :record_ids AND wb='B'",
+                                  params={'user_id': user_id, 'record_ids': sids})
 
         if wl_rcpts:
             rids = []
 
-            sql = "SELECT id, email FROM mailaddr WHERE email IN %s" % sqlquote(wl_rcpts)
-            qr = utils.execute_sql(engine_amavisd, sql)
+            sql = "SELECT id, email FROM mailaddr WHERE email IN :addresses"
+            qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': wl_rcpts})
             sql_records = qr.fetchall()
 
             for r in sql_records:
@@ -332,13 +344,15 @@ def delete_wblist(engine_amavisd,
                 wl_rmails.append(utils.bytes2str(_email))
 
             if rids:
-                utils.execute_sql(engine_amavisd, "DELETE FROM outbound_wblist WHERE sid={} AND rid IN {} AND wb='W'".format(sqlquote(user_id), sqlquote(rids)))
+                utils.execute_sql(engine_amavisd,
+                                  "DELETE FROM outbound_wblist WHERE sid=:user_id AND rid IN :record_ids AND wb='W'",
+                                  params={'user_id': user_id, 'record_ids': rids})
 
         if bl_rcpts:
             rids = []
 
-            sql = "SELECT id, email FROM mailaddr WHERE email IN %s" % sqlquote(bl_rcpts)
-            qr = utils.execute_sql(engine_amavisd, sql)
+            sql = "SELECT id, email FROM mailaddr WHERE email IN :addresses"
+            qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': bl_rcpts})
             sql_records = qr.fetchall()
 
             for r in sql_records:
@@ -347,7 +361,9 @@ def delete_wblist(engine_amavisd,
                 bl_rmails.append(utils.bytes2str(_email))
 
             if rids:
-                utils.execute_sql(engine_amavisd, "DELETE FROM outbound_wblist WHERE sid={} AND rid IN {} AND wb='B'".format(sqlquote(user_id), sqlquote(rids)))
+                utils.execute_sql(engine_amavisd,
+                                  "DELETE FROM outbound_wblist WHERE sid=:user_id AND rid IN :record_ids AND wb='B'",
+                                  params={'user_id': user_id, 'record_ids': rids})
 
     except Exception as e:
         return (False, str(e))
@@ -405,7 +421,7 @@ def get_account_wblist(engine_amavisd,
                        whitelist=True,
                        blacklist=True):
     """Get inbound white/blacklists of specified account."""
-    sql_where = "users.email=%s AND users.id=wblist.rid AND wblist.sid = mailaddr.id" % sqlquote(account)
+    sql_where = "users.email=:account AND users.id=wblist.rid AND wblist.sid = mailaddr.id"
     if whitelist and not blacklist:
         sql_where += " AND wblist.wb='W'"
 
@@ -420,7 +436,7 @@ def get_account_wblist(engine_amavisd,
                    FROM mailaddr, users, wblist
                   WHERE %s
                   """ % sql_where
-        qr = utils.execute_sql(engine_amavisd, sql)
+        qr = utils.execute_sql(engine_amavisd, sql, params={'account': account})
         sql_records = qr.fetchall()
 
         for r in sql_records:
@@ -440,7 +456,7 @@ def get_account_outbound_wblist(engine_amavisd,
                                 whitelist=True,
                                 blacklist=True):
     """Get outbound white/blacklists of specified account."""
-    sql_where = 'users.email=%s AND users.id=outbound_wblist.sid AND outbound_wblist.rid = mailaddr.id' % sqlquote(account)
+    sql_where = 'users.email=:account AND users.id=outbound_wblist.sid AND outbound_wblist.rid = mailaddr.id'
     if whitelist and not blacklist:
         sql_where += " AND outbound_wblist.wb='W'"
 
@@ -454,7 +470,7 @@ def get_account_outbound_wblist(engine_amavisd,
         sql = """SELECT mailaddr.email, outbound_wblist.wb
                    FROM mailaddr, users, outbound_wblist
                   WHERE %s""" % sql_where
-        qr = utils.execute_sql(engine_amavisd, sql)
+        qr = utils.execute_sql(engine_amavisd, sql, params={'account': account})
         sql_records = qr.fetchall()
 
         for r in sql_records:

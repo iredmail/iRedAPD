@@ -95,7 +95,6 @@
 # *) Restart iRedAPD service.
 
 import requests
-from web import sqlquote
 from libs import utils
 from libs.logger import logger
 from libs import SMTP_ACTIONS, dnsspf
@@ -285,13 +284,15 @@ def restriction(**kwargs):
                 _safe_sasl_username_user = real_sasl_username_user.replace('!', '!!').replace('%', '!%').replace('_', '!_')
                 sql = """SELECT address
                            FROM forwardings
-                          WHERE address=%s AND (forwarding=%s OR forwarding LIKE %s ESCAPE '!') AND is_alias=1
-                          LIMIT 1""" % (sqlquote(sender),
-                                        sqlquote(real_sasl_username),
-                                        sqlquote(_safe_sasl_username_user + '+%%@' + sasl_username_domain))
+                          WHERE address=:sender AND (forwarding=:sasl_username OR forwarding LIKE :alias_pattern ESCAPE '!') AND is_alias=1
+                          LIMIT 1"""
                 logger.debug('[SQL] query per-user alias address: \n%s' % sql)
 
-                qr = utils.execute_sql(conn_vmail, sql)
+                qr = utils.execute_sql(conn_vmail, sql, params={
+                    'sender': sender,
+                    'sasl_username': real_sasl_username,
+                    'alias_pattern': _safe_sasl_username_user + '+%@' + sasl_username_domain,
+                })
                 sql_record = qr.fetchone()
                 logger.debug('SQL query result: %s' % str(sql_record))
 
@@ -305,11 +306,14 @@ def restriction(**kwargs):
                 if sender_domain != sasl_username_domain:
                     sql = """SELECT alias_domain
                                FROM alias_domain
-                              WHERE alias_domain=%s AND target_domain=%s
-                              LIMIT 1""" % (sqlquote(sender_domain), sqlquote(sasl_username_domain))
+                              WHERE alias_domain=:sender_domain AND target_domain=:sasl_username_domain
+                              LIMIT 1"""
                     logger.debug('[SQL] query alias domains: \n%s' % sql)
 
-                    qr = utils.execute_sql(conn_vmail, sql)
+                    qr = utils.execute_sql(conn_vmail, sql, params={
+                        'sender_domain': sender_domain,
+                        'sasl_username_domain': sasl_username_domain,
+                    })
                     sql_record = qr.fetchone()
                     logger.debug('SQL query result: %s' % str(sql_record))
 
@@ -332,11 +336,14 @@ def restriction(**kwargs):
                 # Get alias members
                 sql = """SELECT forwarding
                            FROM forwardings
-                          WHERE address=%s AND forwarding=%s AND is_list=1 AND active=1
-                          LIMIT 1""" % (sqlquote(real_sender), sqlquote(real_sasl_username))
+                          WHERE address=:sender AND forwarding=:sasl_username AND is_list=1 AND active=1
+                          LIMIT 1"""
                 logger.debug('[SQL] query members of mail alias account ({}): \n{}'.format(real_sender, sql))
 
-                qr = utils.execute_sql(conn_vmail, sql)
+                qr = utils.execute_sql(conn_vmail, sql, params={
+                    'sender': real_sender,
+                    'sasl_username': real_sasl_username,
+                })
                 sql_record = qr.fetchone()
                 logger.debug('SQL query result: %s' % str(sql_record))
 
@@ -347,10 +354,10 @@ def restriction(**kwargs):
                     logger.debug('No such mail alias account.')
 
                 # Check subscribeable (mlmmj) mailing list.
-                sql = """SELECT id FROM maillists WHERE address=%s AND active=1 LIMIT 1""" % sqlquote(real_sender)
+                sql = """SELECT id FROM maillists WHERE address=:sender AND active=1 LIMIT 1"""
                 logger.debug('[SQL] query mailing list account ({}): \n{}'.format(real_sender, sql))
 
-                qr = utils.execute_sql(conn_vmail, sql)
+                qr = utils.execute_sql(conn_vmail, sql, params={'sender': real_sender})
                 sql_record = qr.fetchone()
                 logger.debug('SQL query result: %s' % str(sql_record))
 

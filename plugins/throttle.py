@@ -162,7 +162,6 @@
 #                        4096000000);
 
 import time
-from web import sqlquote
 from libs.logger import logger
 import settings  # type: ignore
 from libs import SMTP_ACTIONS, utils
@@ -257,8 +256,6 @@ def apply_throttle(engine_iredapd,
             _mail = _username + '@' + alias_target_sender_domain
             possible_addrs += utils.get_policy_addresses_from_email(mail=_mail)
 
-    sql_user = sqlquote(user)
-
     if utils.is_ipv4(client_address):
         possible_addrs += utils.wildcard_ipv4(client_address)
 
@@ -275,12 +272,15 @@ def apply_throttle(engine_iredapd,
     sql = """
         SELECT id, account, priority, period, max_msgs, max_quota, max_rcpts, msg_size
           FROM throttle
-         WHERE kind=%s AND account IN %s
+         WHERE kind=:throttle_kind AND account IN :possible_addrs
          ORDER BY priority DESC
-         """ % (sqlquote(throttle_kind), sqlquote(possible_addrs))
+         """
 
     logger.debug('[SQL] Query throttle setting: {}'.format(sql))
-    qr = utils.execute_sql(engine_iredapd, sql)
+    qr = utils.execute_sql(engine_iredapd, sql, params={
+        'throttle_kind': throttle_kind,
+        'possible_addrs': possible_addrs,
+    })
     throttle_records = qr.fetchall()
 
     logger.debug('[SQL] Query result: {}'.format(throttle_records))
@@ -333,6 +333,7 @@ def apply_throttle(engine_iredapd,
     # sql `WHERE` statements used to track throttle.
     # (tid = tid AND account = `user`)
     tracking_sql_where = set()
+    tracking_params = {}
 
     for rcd in throttle_records:
         (_id, _account, _priority, _period, _max_msgs, _max_quota, _max_rcpts, _msg_size) = rcd
@@ -344,7 +345,8 @@ def apply_throttle(engine_iredapd,
         t_setting_rules[(_id, _account)] = []
         t_setting_ids[_id] = _account
 
-        tracking_sql_where.add('(tid=%d AND account=%s)' % (_id, sqlquote(client_address)))
+        tracking_sql_where.add('(tid=%d AND account=:client_address_%d)' % (_id, _id))
+        tracking_params['client_address_%d' % _id] = client_address
 
         # No throttle tracking required for `msg_size` rule.
         if continue_check_msg_size and _msg_size >= 0:
@@ -357,7 +359,8 @@ def apply_throttle(engine_iredapd,
             }
 
             t_setting_rules[(_id, _account)].append('msg_size')
-            tracking_sql_where.add('(tid=%d AND account=%s)' % (_id, sql_user))
+            tracking_sql_where.add('(tid=%d AND account=:user_%d)' % (_id, _id))
+            tracking_params['user_%d' % _id] = user
             throttle_info += 'id=%(tid)d/msg_size=%(value)d (bytes)/account=%(account)s; ' % t_settings['msg_size']
 
         # No throttle tracking required for `max_rcpts` rule.
@@ -371,7 +374,8 @@ def apply_throttle(engine_iredapd,
             }
 
             t_setting_rules[(_id, _account)].append('max_rcpts')
-            tracking_sql_where.add('(tid=%d AND account=%s)' % (_id, sql_user))
+            tracking_sql_where.add('(tid=%d AND account=:user_%d)' % (_id, _id))
+            tracking_params['user_%d' % _id] = user
             throttle_info += 'id=%(tid)d/max_rcpts=%(value)d/account=%(account)s; ' % t_settings['max_rcpts']
 
         if continue_check_max_msgs and _max_msgs >= 0:
@@ -387,7 +391,8 @@ def apply_throttle(engine_iredapd,
                                       'track_key': []}
 
             t_setting_rules[(_id, _account)].append('max_msgs')
-            tracking_sql_where.add('(tid=%d AND account=%s)' % (_id, sql_user))
+            tracking_sql_where.add('(tid=%d AND account=:user_%d)' % (_id, _id))
+            tracking_params['user_%d' % _id] = user
             throttle_info += 'id=%(tid)d/max_msgs=%(value)d/account=%(account)s; ' % t_settings['max_msgs']
 
         if continue_check_max_quota and _max_quota >= 0:
@@ -402,7 +407,8 @@ def apply_throttle(engine_iredapd,
                                        'init_time': 0,
                                        'track_key': []}
             t_setting_rules[(_id, _account)].append('max_quota')
-            tracking_sql_where.add('(tid=%d AND account=%s)' % (_id, sql_user))
+            tracking_sql_where.add('(tid=%d AND account=:user_%d)' % (_id, _id))
+            tracking_params['user_%d' % _id] = user
             throttle_info += 'id=%(tid)d/max_quota=%(value)d (bytes)/account=%(account)s; ' % t_settings['max_quota']
 
     if not t_settings:
@@ -470,7 +476,7 @@ def apply_throttle(engine_iredapd,
               """ % ' OR '.join(tracking_sql_where)
 
     logger.debug('[SQL] Query throttle tracking data: {}'.format(sql))
-    qr = utils.execute_sql(engine_iredapd, sql)
+    qr = utils.execute_sql(engine_iredapd, sql, params=tracking_params)
     tracking_records = qr.fetchall()
 
     logger.debug('[SQL] Query result: {}'.format(tracking_records))
@@ -629,6 +635,7 @@ def apply_throttle(engine_iredapd,
     #   ...
     # }
     sql_inserts = {}
+    sql_insert_params = {}
 
     # {(tid, k): ['last_time=xxx', 'init_time=xxx', ...]}
     # {
@@ -674,8 +681,10 @@ def apply_throttle(engine_iredapd,
                 # no tracking record. insert new one.
                 # (tid, account, cur_msgs, period, cur_quota, init_time, last_time)
                 if key not in sql_inserts:
-                    _sql = '(%d, %s, %d, %d, %d, %d, %d)' % (tid, sqlquote(k), recipient_count, ts['period'], size, now, now)
+                    param_name = 'account_%d' % len(sql_inserts)
+                    _sql = '(%d, :%s, %d, %d, %d, %d, %d)' % (tid, param_name, recipient_count, ts['period'], size, now, now)
                     sql_inserts[key] = _sql
+                    sql_insert_params[param_name] = k
 
     if sql_inserts:
         try:
@@ -686,7 +695,7 @@ def apply_throttle(engine_iredapd,
             sql += ','.join(values)
 
             logger.debug('[SQL] Insert new tracking record(s): {}'.format(sql))
-            utils.execute_sql(engine_iredapd, sql)
+            utils.execute_sql(engine_iredapd, sql, params=sql_insert_params)
         except Exception as e:
             logger.error("Failed in inserting new throttle tracking record(s): {}".format(e))
 

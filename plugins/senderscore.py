@@ -5,7 +5,6 @@
 
 import time
 from dns import resolver
-from web import sqlquote
 
 from libs.logger import logger
 from libs import SMTP_ACTIONS
@@ -50,11 +49,11 @@ def restriction(**kwargs):
     sql = """
         SELECT score
         FROM senderscore_cache
-        WHERE client_address=%s
+        WHERE client_address=:client_address
         LIMIT 1
-        """ % sqlquote(client_address)
+        """
 
-    qr = utils.execute_sql(engine_iredapd,  sql)
+    qr = utils.execute_sql(engine_iredapd, sql, params={'client_address': client_address})
     row = qr.fetchone()
 
     if row:
@@ -92,11 +91,15 @@ def restriction(**kwargs):
             # Store the DNS query result as cache.
             sql = """
                     INSERT INTO senderscore_cache (client_address, score, time)
-                    VALUES (%s, %s, %d)
-                """ % (sqlquote(client_address), sqlquote(score), int(time.time()))
+                    VALUES (:client_address, :score, :time)
+                """
 
             try:
-                utils.execute_sql(engine_iredapd,  sql)
+                utils.execute_sql(engine_iredapd, sql, params={
+                    'client_address': client_address,
+                    'score': score,
+                    'time': int(time.time()),
+                })
             except Exception as e:
                 logger.error("[{}] senderscore -> Error while caching score: {}".format(client_address, e))
     else:

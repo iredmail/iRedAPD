@@ -171,7 +171,11 @@ def test_per_user_alias_like_escapes_sasl_username(monkeypatch, sasl_username, f
     monkeypatch.setattr(plugin, "is_strict", True)
     monkeypatch.setattr(plugin, "allow_list_member", False)
     monkeypatch.setattr(plugin, "allowed_senders", [])
-    monkeypatch.setattr(plugin.utils, "execute_sql", lambda _conn, sql: conn.execute(sql))
+    monkeypatch.setattr(
+        plugin.utils,
+        "execute_sql",
+        lambda _conn, sql, params=None: conn.execute(sql, params or {}),
+    )
 
     action = plugin.restriction(
         sasl_username=sasl_username,
