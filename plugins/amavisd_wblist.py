@@ -45,7 +45,6 @@
 #                   /opt/iredapd/settings.py.
 
 import ipaddress
-from web import sqlquote
 from libs.logger import logger
 from libs import SMTP_ACTIONS, utils
 import settings  # type: ignore
@@ -77,7 +76,7 @@ def get_id_of_possible_cidr_network(engine_amavisd, client_address):
         _ip = ipaddress.ip_address(client_address)
         if _ip.version == 4:
             first_field = client_address.split(".")[0]
-            sql_cidr = first_field + r".%%"
+            sql_cidr = first_field + r".%"
         else:
             return ids
     except:
@@ -85,12 +84,12 @@ def get_id_of_possible_cidr_network(engine_amavisd, client_address):
 
     sql = """SELECT id, email
                FROM mailaddr
-              WHERE email LIKE %s
-           ORDER BY priority DESC""" % sqlquote(sql_cidr)
+              WHERE email LIKE :sql_cidr
+           ORDER BY priority DESC"""
     logger.debug("[SQL] Query CIDR network: \n{}".format(sql))
 
     try:
-        qr = utils.execute_sql(engine_amavisd, sql)
+        qr = utils.execute_sql(engine_amavisd, sql, params={'sql_cidr': sql_cidr})
         qr_cidr = qr.fetchall()
     except Exception as e:
         logger.error("Error while querying CIDR network: {}, SQL: \n{}".format(repr(e), sql))
@@ -130,12 +129,12 @@ def get_id_of_external_addresses(engine_amavisd, addresses):
     # Get `mailaddr.id` of external addresses, ordered by priority
     sql = """SELECT id, email
                FROM mailaddr
-              WHERE email IN %s
-           ORDER BY priority DESC""" % sqlquote(addresses)
+              WHERE email IN :addresses
+           ORDER BY priority DESC"""
     logger.debug("[SQL] Query external addresses: \n{}".format(sql))
 
     try:
-        qr = utils.execute_sql(engine_amavisd, sql)
+        qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': addresses})
         qr_addresses = qr.fetchall()
     except Exception as e:
         logger.error("Error while getting list of id of external addresses: {}, SQL: {}".format(repr(e), sql))
@@ -159,13 +158,13 @@ def get_id_of_local_addresses(engine_amavisd, addresses):
     # Get `users.id` of local addresses
     sql = """SELECT id, email
                FROM users
-              WHERE email IN %s
-           ORDER BY priority DESC""" % sqlquote(addresses)
+              WHERE email IN :addresses
+           ORDER BY priority DESC"""
     logger.debug("[SQL] Query local addresses: \n{}".format(sql))
 
     ids = []
     try:
-        qr = utils.execute_sql(engine_amavisd, sql)
+        qr = utils.execute_sql(engine_amavisd, sql, params={'addresses': addresses})
         qr_addresses = qr.fetchall()
         if qr_addresses:
             ids = [int(r.id) for r in qr_addresses]
@@ -190,10 +189,13 @@ def apply_inbound_wblist(engine_amavisd, client_address, sender_ids, recipient_i
     # Get wblist
     sql = """SELECT rid, sid, wb
                FROM wblist
-              WHERE sid IN %s
-                AND rid IN %s""" % (sqlquote(sender_ids), sqlquote(recipient_ids))
+              WHERE sid IN :sender_ids
+                AND rid IN :recipient_ids"""
     logger.debug("[SQL] Query inbound wblist (in `wblist`): \n{}".format(sql))
-    qr = utils.execute_sql(engine_amavisd, sql)
+    qr = utils.execute_sql(engine_amavisd, sql, params={
+        'sender_ids': sender_ids,
+        'recipient_ids': recipient_ids,
+    })
     wblists = qr.fetchall()
 
     if not wblists:
@@ -233,10 +235,13 @@ def apply_outbound_wblist(engine_amavisd, sender_ids, recipient_ids):
     # Get wblist
     sql = """SELECT rid, sid, wb
                FROM outbound_wblist
-              WHERE sid IN %s
-                AND rid IN %s""" % (sqlquote(sender_ids), sqlquote(recipient_ids))
+              WHERE sid IN :sender_ids
+                AND rid IN :recipient_ids"""
     logger.debug("[SQL] Query outbound wblist: \n{}".format(sql))
-    qr = utils.execute_sql(engine_amavisd, sql)
+    qr = utils.execute_sql(engine_amavisd, sql, params={
+        'sender_ids': sender_ids,
+        'recipient_ids': recipient_ids,
+    })
     wblists = qr.fetchall()
 
     if not wblists:

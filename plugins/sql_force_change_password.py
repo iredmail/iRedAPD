@@ -24,7 +24,6 @@
 #     message.
 
 import datetime
-from web import sqlquote
 from libs import utils
 from libs.logger import logger
 import settings # type: ignore
@@ -47,11 +46,11 @@ def restriction(**kwargs):
         return 'DUNNO User or domain is allowed to never change password.'
 
     # Get `mailbox.passwordlastchange`.
-    sql = """SELECT passwordlastchange FROM mailbox WHERE username=%s LIMIT 1""" % sqlquote(sasl_username)
+    sql = """SELECT passwordlastchange FROM mailbox WHERE username=:sasl_username LIMIT 1"""
     logger.debug('SQL to get mailbox.passwordlastchange of sender ({}): {}'.format(sasl_username, sql))
 
     conn_vmail = kwargs['conn_vmail']
-    qr = utils.execute_sql(conn_vmail, sql)
+    qr = utils.execute_sql(conn_vmail, sql, params={'sasl_username': sasl_username})
     sql_record = qr.fetchone()
     logger.debug('Returned SQL Record: %s' % str(sql_record))
 

@@ -1,5 +1,3 @@
-from web import sqlquote
-
 from libs.logger import logger
 from libs import MAILLIST_POLICY_PUBLIC
 from libs import utils
@@ -22,7 +20,6 @@ def is_local_domain(conn_vmail,
     if utils.is_server_hostname(domain):
         return True
 
-    sql_quote_domain = sqlquote(domain)
     try:
         # include backup mx domains by default.
         sql_backupmx = ''
@@ -31,11 +28,11 @@ def is_local_domain(conn_vmail,
 
         sql = """SELECT domain
                    FROM domain
-                  WHERE domain=%s AND active=1 %s
-                  LIMIT 1""" % (sql_quote_domain, sql_backupmx)
+                  WHERE domain=:domain AND active=1 %s
+                  LIMIT 1""" % sql_backupmx
         logger.debug("[SQL] query local domain ({}): \n{}".format(domain, sql))
 
-        qr = utils.execute_sql(conn_vmail, sql)
+        qr = utils.execute_sql(conn_vmail, sql, params={'domain': domain})
         sql_record = qr.fetchone()
         logger.debug("SQL query result: {}".format(repr(sql_record)))
 
@@ -51,12 +48,12 @@ def is_local_domain(conn_vmail,
                        FROM alias_domain, domain
                       WHERE domain.active=1
                             AND domain.domain=alias_domain.target_domain
-                            AND alias_domain.alias_domain=%s
-                      LIMIT 1""" % sql_quote_domain
+                            AND alias_domain.alias_domain=:domain
+                      LIMIT 1"""
 
             logger.debug("[SQL] query alias domain ({}): \n{}".format(domain, repr(sql)))
 
-            qr = utils.execute_sql(conn_vmail, sql)
+            qr = utils.execute_sql(conn_vmail, sql, params={'domain': domain})
             sql_record = qr.fetchone()
             logger.debug("[SQL] query result: {}".format(repr(sql_record)))
 
@@ -79,12 +76,12 @@ def get_alias_target_domain(conn_vmail, alias_domain):
                FROM alias_domain, domain
               WHERE domain.active=1
                     AND domain.domain=alias_domain.target_domain
-                    AND alias_domain.alias_domain=%s
-              LIMIT 1""" % sqlquote(alias_domain)
+                    AND alias_domain.alias_domain=:alias_domain
+              LIMIT 1"""
 
     logger.debug("[SQL] query target domain of given alias domain ({}): \n{}".format(alias_domain, repr(sql)))
 
-    qr = utils.execute_sql(conn_vmail, sql)
+    qr = utils.execute_sql(conn_vmail, sql, params={'alias_domain': alias_domain})
     sql_record = qr.fetchone()
     logger.debug("[SQL] query result: {}".format(repr(sql_record)))
 
@@ -110,12 +107,12 @@ def get_access_policy(mail, account_type, conn_vmail):
 
     sql = """SELECT accesspolicy
                FROM %s
-              WHERE address=%s
-              LIMIT 1""" % (table, sqlquote(mail))
+              WHERE address=:mail
+              LIMIT 1""" % table
 
     logger.debug("[SQL] query access policy: \n{}".format(sql))
 
-    qr = utils.execute_sql(conn_vmail, sql)
+    qr = utils.execute_sql(conn_vmail, sql, params={'mail': mail})
     record = qr.fetchone()
     logger.debug("[SQL] query result: {}".format(repr(record)))
 

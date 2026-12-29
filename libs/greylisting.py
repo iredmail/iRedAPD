@@ -23,13 +23,12 @@ def get_gl_base_setting(account, sender):
 def delete_setting(engine_iredapd, account, sender):
     try:
         # Delete existing record first.
-        sql_vars = {'account': account, 'sender': sender}
         sql = """DELETE FROM greylisting
-                  WHERE account='%(account)s'
-                        AND sender='%(sender)s'
-                """ % sql_vars
+                  WHERE account=:account
+                        AND sender=:sender
+                """
 
-        utils.execute_sql(engine_iredapd, sql)
+        utils.execute_sql(engine_iredapd, sql, params={'account': account, 'sender': sender})
 
         return (True, )
     except Exception as e:
@@ -45,10 +44,8 @@ def enable_greylisting(engine_iredapd, account, sender):
         gl_setting['active'] = 1
 
         sql = """INSERT INTO greylisting (account, priority, sender, sender_priority, active)
-                                  VALUES ('%(account)s', %(priority)d,
-                                          '%(sender)s', %(sender_priority)d,
-                                          %(active)d)""" % gl_setting
-        utils.execute_sql(engine_iredapd, sql)
+                                  VALUES (:account, :priority, :sender, :sender_priority, :active)"""
+        utils.execute_sql(engine_iredapd, sql, params=gl_setting)
 
         return (True, )
     except Exception as e:
@@ -64,10 +61,8 @@ def disable_greylisting(engine_iredapd, account, sender):
         delete_setting(engine_iredapd=engine_iredapd, account=account, sender=sender)
 
         sql = """INSERT INTO greylisting (account, priority, sender, sender_priority, active)
-                                  VALUES ('%(account)s', %(priority)d,
-                                          '%(sender)s', %(sender_priority)d,
-                                          %(active)d)""" % gl_setting
-        utils.execute_sql(engine_iredapd, sql)
+                                  VALUES (:account, :priority, :sender, :sender_priority, :active)"""
+        utils.execute_sql(engine_iredapd, sql, params=gl_setting)
 
         return (True, )
     except Exception as e:
@@ -85,8 +80,12 @@ def add_whitelist_sender(engine_iredapd, account, sender, comment=None):
 
     try:
         sql = """INSERT INTO greylisting_whitelists (account, sender, comment)
-                                             VALUES ('%s', '%s', '%s')""" % (account, sender, comment)
-        utils.execute_sql(engine_iredapd, sql)
+                                             VALUES (:account, :sender, :comment)"""
+        utils.execute_sql(engine_iredapd, sql, params={
+            'account': account,
+            'sender': sender,
+            'comment': comment,
+        })
     except Exception as e:
         error = str(e).lower()
         if 'duplicate key' in error or 'duplicate entry' in error:
@@ -103,8 +102,8 @@ def add_whitelist_domain(engine_iredapd, domain):
         return (False, 'INVALID_DOMAIN')
 
     try:
-        sql = """INSERT INTO greylisting_whitelist_domains (domain) VALUES ('%s')""" % domain
-        utils.execute_sql(engine_iredapd, sql)
+        sql = """INSERT INTO greylisting_whitelist_domains (domain) VALUES (:domain)"""
+        utils.execute_sql(engine_iredapd, sql, params={'domain': domain})
     except Exception as e:
         error = str(e).lower()
         if 'duplicate key' in error or 'duplicate entry' in error:
@@ -121,11 +120,11 @@ def remove_whitelisted_domain(engine_iredapd, domain):
         return (False, 'INVALID_DOMAIN')
 
     try:
-        sql = """DELETE FROM greylisting_whitelist_domains WHERE domain='%s'""" % domain
-        utils.execute_sql(engine_iredapd, sql)
+        sql = """DELETE FROM greylisting_whitelist_domains WHERE domain=:domain"""
+        utils.execute_sql(engine_iredapd, sql, params={'domain': domain})
 
-        sql = """DELETE FROM greylisting_whitelists WHERE COMMENT='AUTO-UPDATE: %s'""" % domain
-        utils.execute_sql(engine_iredapd, sql)
+        sql = """DELETE FROM greylisting_whitelists WHERE COMMENT=:comment"""
+        utils.execute_sql(engine_iredapd, sql, params={'comment': 'AUTO-UPDATE: ' + domain})
     except Exception as e:
         error = str(e).lower()
         if 'duplicate key' in error or 'duplicate entry' in error:

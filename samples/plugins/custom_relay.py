@@ -97,7 +97,6 @@ CREATE TABLE IF NOT EXISTS `custom_relay` (
 #   sql> INSERT INTO custom_relay (account, priority, min_size, max_size, relayhost)
 #                          VALUES ('@iredmail.org', 10, 20971521, 0, 'smtp:[server-2.com]:25');
 
-from web import sqlquote
 
 from libs.logger import logger
 from libs import SMTP_ACTIONS
@@ -158,19 +157,19 @@ def restriction(**kwargs):
         sql = """
             SELECT relayhost
               FROM custom_relay
-             WHERE account IN %(accounts)s
-                   AND ((min_size  = 0        AND max_size >= %(size)d)
-                        OR (min_size <= %(size)d AND max_size >= %(size)d)
-                        OR (min_size  < %(size)d AND max_size  = 0)
+             WHERE account IN :accounts
+                   AND ((min_size  = 0        AND max_size >= :size)
+                        OR (min_size <= :size AND max_size >= :size)
+                        OR (min_size  < :size AND max_size  = 0)
                         OR (min_size = 0 AND max_size = 0))
          ORDER BY priority ASC
             LIMIT 1
-            """ % {'size': size, 'accounts': sqlquote(policy_accounts)}
+            """
 
         logger.debug('[SQL] Query custom relayhost with highest priority: \n%s' % sql)
 
         try:
-            qr = utils.execute_sql(conn_relay, sql)
+            qr = utils.execute_sql(conn_relay, sql, params={'accounts': policy_accounts, 'size': size})
             qr_relay = qr.fetchone()[0]
 
             logger.debug('[SQL] Query result: %s' % qr_relay)

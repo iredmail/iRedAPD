@@ -9,7 +9,6 @@
 #   - moderatorsOnly:   Only moderators are allowed.
 #   - membersAndModeratorsOnly: Only members and moderators are allowed.
 
-from web import sqlquote
 from libs.logger import logger
 from libs import utils
 from libs import SMTP_ACTIONS
@@ -48,11 +47,11 @@ def get_members(conn_vmail, mail):
     # Get access policy directly.
     sql = """SELECT forwarding
                FROM forwardings
-              WHERE address=%s AND is_list=1""" % sqlquote(mail)
+              WHERE address=:mail AND is_list=1"""
 
     logger.debug('[SQL] query alias members: \n%s' % sql)
 
-    qr = utils.execute_sql(conn_vmail, sql)
+    qr = utils.execute_sql(conn_vmail, sql, params={'mail': mail})
     records = qr.fetchall()
     logger.debug('SQL query result: %s' % str(records))
 
@@ -70,11 +69,11 @@ def get_moderators(conn_vmail, mail):
     # Get access policy directly.
     sql = """SELECT moderator
                FROM moderators
-              WHERE address=%s""" % sqlquote(mail)
+              WHERE address=:mail"""
 
     logger.debug('[SQL] query moderators: \n%s' % sql)
 
-    qr = utils.execute_sql(conn_vmail, sql)
+    qr = utils.execute_sql(conn_vmail, sql, params={'mail': mail})
     records = qr.fetchall()
     logger.debug('SQL query result: %s' % str(records))
 
@@ -132,12 +131,15 @@ def restriction(**kwargs):
     # Get alias domains.
     sql = """SELECT alias_domain
                FROM alias_domain
-              WHERE alias_domain=%s AND target_domain=%s
+              WHERE alias_domain=:sender_domain AND target_domain=:recipient_domain
               LIMIT 1
-              """ % (sqlquote(sender_domain), sqlquote(real_recipient_domain))
+              """
     logger.debug('[SQL] query alias domain: \n%s' % sql)
 
-    _qr = utils.execute_sql(conn_vmail, sql)
+    _qr = utils.execute_sql(conn_vmail, sql, params={
+        'sender_domain': sender_domain,
+        'recipient_domain': real_recipient_domain,
+    })
     _record = _qr.fetchone()
 
     if _record:

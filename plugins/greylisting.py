@@ -14,7 +14,6 @@
 import time
 import ipaddress
 
-from web import sqlquote
 from libs.logger import logger
 from libs import SMTP_ACTIONS, ACCOUNT_PRIORITIES
 from libs import utils, dnsspf
@@ -51,10 +50,10 @@ def _is_whitelisted(engine_iredapd,
         # query whitelists based on recipient
         sql = """SELECT LOWER(sender)
                    FROM %s
-                  WHERE account IN %s""" % (tbl, sqlquote(recipients))
+                  WHERE account IN :recipients""" % tbl
 
         logger.debug('[SQL] Query greylisting whitelists from `{}`: \n{}'.format(tbl, sql))
-        qr = utils.execute_sql(engine_iredapd, sql)
+        qr = utils.execute_sql(engine_iredapd, sql, params={'recipients': recipients})
         records = qr.fetchall()
 
         _wls = {v[0] for v in records}
@@ -107,11 +106,11 @@ def _is_whitelisted(engine_iredapd,
 def _client_address_passed_in_tracking(engine_iredapd, client_address):
     sql = """SELECT id
                FROM greylisting_tracking
-              WHERE client_address=%s AND passed=1
-              LIMIT 1""" % sqlquote(client_address)
+              WHERE client_address=:client_address AND passed=1
+              LIMIT 1"""
 
     logger.debug('[SQL] check whether client address ({}) passed greylisting: \n{}'.format(client_address, sql))
-    qr = utils.execute_sql(engine_iredapd, sql)
+    qr = utils.execute_sql(engine_iredapd, sql, params={'client_address': client_address})
     sql_record = qr.fetchone()
 
     if sql_record:
@@ -137,11 +136,11 @@ def _should_be_greylisted_by_setting(engine_iredapd,
     """
     sql = """SELECT id, account, sender, sender_priority, active
                FROM greylisting
-              WHERE account IN %s
-              ORDER BY priority DESC, sender_priority DESC""" % sqlquote(recipients)
+              WHERE account IN :recipients
+              ORDER BY priority DESC, sender_priority DESC"""
     logger.debug('[SQL] query greylisting settings: \n%s' % sql)
 
-    qr = utils.execute_sql(engine_iredapd, sql)
+    qr = utils.execute_sql(engine_iredapd, sql, params={'recipients': recipients})
     records = qr.fetchall()
     logger.debug('[SQL] query result: %s' % str(records))
 
@@ -204,10 +203,11 @@ def _should_be_greylisted_by_tracking(engine_iredapd,
     unauth_triplet_expire = now + int(settings.GREYLISTING_UNAUTH_TRIPLET_EXPIRE) * 24 * 60 * 60
     auth_triplet_expire = now + int(settings.GREYLISTING_AUTH_TRIPLET_EXPIRE) * 24 * 60 * 60
 
-    sender = sqlquote(sender)
-    recipient = sqlquote(recipient)
-    recipient_domain = sqlquote(recipient_domain)
-    client_address_sql = sqlquote(client_address)
+    params = {
+        'sender': sender,
+        'recipient': recipient,
+        'client_address': client_address,
+    }
 
     #
     # Get existing tracking record
@@ -215,15 +215,15 @@ def _should_be_greylisted_by_tracking(engine_iredapd,
     # Get passed IP address.
     sql = """SELECT init_time, blocked_count, block_expired, record_expired
                FROM greylisting_tracking
-              WHERE sender=%s
-                    AND recipient=%s
-                    AND client_address=%s
-              LIMIT 1""" % (sender, recipient, client_address_sql)
+              WHERE sender=:sender
+                    AND recipient=:recipient
+                    AND client_address=:client_address
+              LIMIT 1"""
 
     logger.debug('[SQL] query greylisting tracking: \n%s' % sql)
     sql_record = None
     try:
-        qr = utils.execute_sql(engine_iredapd, sql)
+        qr = utils.execute_sql(engine_iredapd, sql, params=params)
         sql_record = qr.fetchone()
     except Exception as e:
         logger.error('Error while querying greylisting tracking: {}. SQL: {}'.format(repr(e), sql))
@@ -232,21 +232,24 @@ def _should_be_greylisted_by_tracking(engine_iredapd,
         # Not record found, insert a new one.
         logger.info('[{}] Client has not been seen before, greylisted ({}).'.format(client_address, sender_domain))
 
-        sender_domain = sqlquote(sender_domain)
         sql = """INSERT INTO greylisting_tracking (sender, sender_domain,
                                                    recipient, rcpt_domain,
                                                    client_address,
                                                    init_time,
                                                    block_expired, record_expired,
                                                    blocked_count)
-                      VALUES (%s, %s, %s, %s, %s, %d, %d, %d, 1)""" % (sender, sender_domain,
-                                                                       recipient, recipient_domain,
-                                                                       client_address_sql,
-                                                                       now,
-                                                                       block_expired, unauth_triplet_expire)
+                      VALUES (:sender, :sender_domain, :recipient, :recipient_domain,
+                              :client_address, :now, :block_expired, :record_expired, 1)"""
         logger.debug('[SQL] New tracking: \n%s' % sql)
         try:
-            utils.execute_sql(engine_iredapd, sql)
+            utils.execute_sql(engine_iredapd, sql, params=dict(
+                params,
+                sender_domain=sender_domain,
+                recipient_domain=recipient_domain,
+                now=now,
+                block_expired=block_expired,
+                record_expired=unauth_triplet_expire,
+            ))
         except Exception as e:
             if e.__class__.__name__ == 'IntegrityError':
                 pass
@@ -263,13 +266,17 @@ def _should_be_greylisted_by_tracking(engine_iredapd,
         logger.info('[%s] Greylisting tracking expired, update as first seen.' % client_address)
 
         sql = """UPDATE greylisting_tracking
-                    SET blocked_count=1, init_time=%d, block_expired=%d, record_expired=%d
-                  WHERE     sender=%s
-                        AND recipient=%s
-                        AND client_address=%s""" % (now, block_expired, unauth_triplet_expire,
-                                                    sender, recipient, client_address_sql)
+                    SET blocked_count=1, init_time=:now, block_expired=:block_expired, record_expired=:record_expired
+                  WHERE     sender=:sender
+                        AND recipient=:recipient
+                        AND client_address=:client_address"""
         logger.debug('[SQL] Update expired tracking as first seen: \n%s' % sql)
-        utils.execute_sql(engine_iredapd, sql)
+        utils.execute_sql(engine_iredapd, sql, params=dict(
+            params,
+            now=now,
+            block_expired=block_expired,
+            record_expired=unauth_triplet_expire,
+        ))
         return True
 
     # Tracking record doesn't expire, check whether client retries too soon.
@@ -278,16 +285,16 @@ def _should_be_greylisted_by_tracking(engine_iredapd,
         logger.info('[{}] Client retries too soon, greylisted again ({}).'.format(client_address, sender_domain))
         sql = """UPDATE greylisting_tracking
                     SET blocked_count=blocked_count + 1
-                  WHERE     sender=%s
-                        AND recipient=%s
-                        AND client_address=%s""" % (sender, recipient, client_address_sql)
+                  WHERE     sender=:sender
+                        AND recipient=:recipient
+                        AND client_address=:client_address"""
 
         logger.debug('[SQL] Update tracking record: \n%s' % sql)
         try:
-            utils.execute_sql(engine_iredapd, sql)
+            utils.execute_sql(engine_iredapd, sql, params=params)
         except Exception as e:
             logger.error('Error while updating greylisting tracking: %s' % repr(e))
-            utils.execute_sql(engine_iredapd, sql)
+            utils.execute_sql(engine_iredapd, sql, params=params)
             logger.error('Re-updated. It is safe to ignore above error message.')
         return True
     else:
@@ -299,26 +306,28 @@ def _should_be_greylisted_by_tracking(engine_iredapd,
             pass
         else:
             sql = """UPDATE greylisting_tracking
-                        SET record_expired=%d, passed=1
-                      WHERE     sender=%s
-                            AND recipient=%s
-                            AND client_address=%s""" % (auth_triplet_expire,
-                                                        sender, recipient, client_address_sql)
+                        SET record_expired=:record_expired, passed=1
+                      WHERE     sender=:sender
+                            AND recipient=:recipient
+                            AND client_address=:client_address"""
 
             logger.debug('[SQL] Update expired date: \n%s' % sql)
             try:
-                utils.execute_sql(engine_iredapd, sql)
+                utils.execute_sql(engine_iredapd, sql, params=dict(
+                    params,
+                    record_expired=auth_triplet_expire,
+                ))
             except Exception as e:
                 logger.error('[{}] Error while Updating expired date for passed client: {}'.format(client_address, repr(e)))
 
             # Remove other tracking records from same client IP address to save
             # database space.
             sql = """DELETE FROM greylisting_tracking
-                      WHERE client_address=%s AND passed=0""" % (client_address_sql)
+                      WHERE client_address=:client_address AND passed=0"""
 
             logger.debug('[SQL] Remove other tracking records from same client IP address: \n%s' % sql)
             try:
-                utils.execute_sql(engine_iredapd, sql)
+                utils.execute_sql(engine_iredapd, sql, params={'client_address': client_address})
             except Exception as e:
                 logger.error('[{}] Error while removing other tracking records from passed client: {}'.format(client_address, repr(e)))
 
@@ -392,10 +401,13 @@ def restriction(**kwargs):
         _now = int(time.time())
         _new_expire_time = _now + settings.GREYLISTING_AUTH_TRIPLET_EXPIRE * 24 * 60 * 60
         _sql = """UPDATE greylisting_tracking
-                     SET record_expired=%d
-                   WHERE client_address=%s AND passed=1""" % (_new_expire_time, sqlquote(client_address))
+                     SET record_expired=:record_expired
+                   WHERE client_address=:client_address AND passed=1"""
         logger.debug('[SQL] Update expire time of passed client: \n%s' % _sql)
-        utils.execute_sql(engine_iredapd, _sql)
+        utils.execute_sql(engine_iredapd, _sql, params={
+            'record_expired': _new_expire_time,
+            'client_address': client_address,
+        })
 
         return SMTP_ACTIONS['default']
 

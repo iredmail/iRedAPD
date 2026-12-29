@@ -9,7 +9,6 @@
 #   - membersOnly:  Only members are allowed.
 #   - moderatorsOnly:   Only moderators are allowed.
 
-from web import sqlquote
 from libs.logger import logger
 from libs import utils
 from libs import SMTP_ACTIONS
@@ -74,12 +73,15 @@ def restriction(**kwargs):
     # Check whether sender domain is an alias domain of recipient domain.
     sql = """SELECT alias_domain
                FROM alias_domain
-              WHERE alias_domain=%s AND target_domain=%s
+              WHERE alias_domain=:sender_domain AND target_domain=:recipient_domain
               LIMIT 1
-              """ % (sqlquote(sender_domain), sqlquote(real_recipient_domain))
+              """
     logger.debug('[SQL] query alias domain: \n%s' % sql)
 
-    _qr = utils.execute_sql(conn_vmail, sql)
+    _qr = utils.execute_sql(conn_vmail, sql, params={
+        'sender_domain': sender_domain,
+        'recipient_domain': real_recipient_domain,
+    })
     _record = _qr.fetchone()
 
     if _record:
@@ -96,12 +98,12 @@ def restriction(**kwargs):
 
     sql = """SELECT address
                FROM moderators
-              WHERE address IN %s
-                    AND moderator = %s
-              LIMIT 1""" % (sqlquote(addresses), sqlquote(sender))
+              WHERE address IN :addresses
+                    AND moderator = :sender
+              LIMIT 1"""
     logger.debug('[SQL] query moderator: \n%s' % sql)
 
-    _qr = utils.execute_sql(conn_vmail, sql)
+    _qr = utils.execute_sql(conn_vmail, sql, params={'addresses': addresses, 'sender': sender})
     _record = _qr.fetchone()
     if _record:
         logger.debug('Sender is a moderator. Bypass.')
@@ -112,12 +114,12 @@ def restriction(**kwargs):
     # Always bypass owners.
     sql = """SELECT address
                FROM maillist_owners
-              WHERE address IN %s
-                    AND owner = %s
-              LIMIT 1""" % (sqlquote(addresses), sqlquote(sender))
+              WHERE address IN :addresses
+                    AND owner = :sender
+              LIMIT 1"""
     logger.debug('[SQL] query owner: \n%s' % sql)
 
-    _qr = utils.execute_sql(conn_vmail, sql)
+    _qr = utils.execute_sql(conn_vmail, sql, params={'addresses': addresses, 'sender': sender})
     _record = _qr.fetchone()
     if _record:
         logger.debug('Sender is an owner. Bypass.')

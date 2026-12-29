@@ -16,18 +16,8 @@ from email.mime.multipart import MIMEMultipart
 from email.header import Header
 from email.utils import formatdate
 
-from web import sqlquote
-import sqlalchemy
-from sqlalchemy import create_engine
+from sqlalchemy import bindparam, create_engine, text
 from sqlalchemy.engine import Engine
-
-# Default SQLAlchemy version: 1.4.x.
-__sqlalchemy_version = 1
-
-if sqlalchemy.__version__.startswith('2.'):
-    # SQLAlchemy version: 2.x.
-    from sqlalchemy import text
-    __sqlalchemy_version = 2
 
 
 from libs.logger import logger
@@ -310,13 +300,21 @@ def create_db_engine(db_name):
 
 
 def execute_sql(engine: Engine, sql: str, params=None):
-    """Execute SQL query with given db engine, supports both SQLAlchemy 1.4.x and 2.0.x."""
-    if __sqlalchemy_version == 2:
-        sql = text(sql)
+    """Execute SQL with bound parameters, expanding list values for IN clauses."""
+    sql = text(sql)
+    params = dict(params or {})
+    for key, value in list(params.items()):
+        if isinstance(value, (list, tuple, set)):
+            params[key] = list(value)
+            if params[key]:
+                sql = sql.bindparams(bindparam(key, expanding=True))
+            else:
+                sql = text(sql.text.replace('IN :' + key, 'IN (NULL)'))
+                del params[key]
 
     with engine.connect() as conn:
         with conn.begin():
-            return conn.execute(sql, params or {})
+            return conn.execute(sql, params)
 
 
 def wildcard_ipv4(s):
@@ -758,35 +756,40 @@ def log_smtp_session(engine_iredapd, smtp_action, **smtp_session_data):
             sasl_username, sasl_domain,
             recipient, recipient_domain)
         VALUES (
-            %s, %d,
-            %s, %s, %s,
-            %s, %s, %s, %s,
-            %s, %s,
-            %s, %s,
-            %s, %s,
-            %s, %s,
-            %s, %s)
-    """ % (sqlquote(get_gmttime()), int(time.time()),
-           sqlquote(_action), sqlquote(_reason),
-           sqlquote(smtp_session_data.get("instance", "")),
-           sqlquote(smtp_session_data.get("client_address", "")),
-           sqlquote(smtp_session_data.get('client_name', '')),
-           sqlquote(smtp_session_data.get('reverse_client_name', '')),
-           sqlquote(smtp_session_data.get('helo_name', '')),
-           sqlquote(smtp_session_data.get('encryption_protocol', '')),
-           sqlquote(smtp_session_data.get('encryption_cipher', '')),
-           sqlquote(smtp_session_data.get('server_address', '')),
-           sqlquote(smtp_session_data.get('server_port', '')),
-           sqlquote(smtp_session_data.get('sender_without_ext', '')),
-           sqlquote(smtp_session_data.get('sender_domain', '')),
-           sqlquote(smtp_session_data.get('sasl_username', '')),
-           sqlquote(smtp_session_data.get('sasl_username_domain', '')),
-           sqlquote(smtp_session_data.get('recipient_without_ext', '')),
-           sqlquote(smtp_session_data.get('recipient_domain', '')))
+            :time, :time_num,
+            :action, :reason, :instance,
+            :client_address, :client_name, :reverse_client_name, :helo_name,
+            :encryption_protocol, :encryption_cipher,
+            :server_address, :server_port,
+            :sender, :sender_domain,
+            :sasl_username, :sasl_domain,
+            :recipient, :recipient_domain)
+    """
+    params = {
+        'time': get_gmttime(),
+        'time_num': int(time.time()),
+        'action': _action,
+        'reason': _reason,
+        'instance': smtp_session_data.get('instance', ''),
+        'client_address': smtp_session_data.get('client_address', ''),
+        'client_name': smtp_session_data.get('client_name', ''),
+        'reverse_client_name': smtp_session_data.get('reverse_client_name', ''),
+        'helo_name': smtp_session_data.get('helo_name', ''),
+        'encryption_protocol': smtp_session_data.get('encryption_protocol', ''),
+        'encryption_cipher': smtp_session_data.get('encryption_cipher', ''),
+        'server_address': smtp_session_data.get('server_address', ''),
+        'server_port': smtp_session_data.get('server_port', ''),
+        'sender': smtp_session_data.get('sender_without_ext', ''),
+        'sender_domain': smtp_session_data.get('sender_domain', ''),
+        'sasl_username': smtp_session_data.get('sasl_username', ''),
+        'sasl_domain': smtp_session_data.get('sasl_username_domain', ''),
+        'recipient': smtp_session_data.get('recipient_without_ext', ''),
+        'recipient_domain': smtp_session_data.get('recipient_domain', ''),
+    }
 
     try:
         logger.debug(f"[SQL] Insert into smtp_sessions: {sql}")
-        execute_sql(engine_iredapd, sql)
+        execute_sql(engine_iredapd, sql, params=params)
     except Exception as e:
         logger.error(f"<!> Error while logging smtp action: {repr(e)}")
 
