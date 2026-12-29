@@ -1,3 +1,8 @@
+6.7:
+
+- Security: Fix SQL injection by using bound SQL parameters. (#39)
+  Thanks to Sam Wallace (https://github.com/thecasual) for the report.
+
 6.6:
 
 - Allow `*` and `%` in email address local part.
