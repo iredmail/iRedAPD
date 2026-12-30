@@ -396,20 +396,20 @@ def delete_all_wblist(engine_amavisd,
     # have daily cron job to delete them (tools/cleanup_amavisd_db.py).
     try:
         if wl_senders:
-            sql = "DELETE FROM wblist WHERE rid=%d AND wb='W'" % int(user_id)
-            utils.execute_sql(engine_amavisd, sql)
+            sql = "DELETE FROM wblist WHERE rid=:user_id AND wb='W'"
+            utils.execute_sql(engine_amavisd, sql, params={'user_id': user_id})
 
         if bl_senders:
-            sql = "DELETE FROM wblist WHERE rid=%d AND wb='B'" % int(user_id)
-            utils.execute_sql(engine_amavisd, sql)
+            sql = "DELETE FROM wblist WHERE rid=:user_id AND wb='B'"
+            utils.execute_sql(engine_amavisd, sql, params={'user_id': user_id})
 
         if wl_rcpts:
-            sql = "DELETE FROM outbound_wblist WHERE sid=%d AND wb='W'" % int(user_id)
-            utils.execute_sql(engine_amavisd, sql)
+            sql = "DELETE FROM outbound_wblist WHERE sid=:user_id AND wb='W'"
+            utils.execute_sql(engine_amavisd, sql, params={'user_id': user_id})
 
         if bl_rcpts:
-            sql = "DELETE FROM outbound_wblist WHERE sid=%d AND wb='B'" % int(user_id)
-            utils.execute_sql(engine_amavisd, sql)
+            sql = "DELETE FROM outbound_wblist WHERE sid=:user_id AND wb='B'"
+            utils.execute_sql(engine_amavisd, sql, params={'user_id': user_id})
     except Exception as e:
         return (False, str(e))
 

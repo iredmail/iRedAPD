@@ -1,3 +1,9 @@
+6.8:
+
+- Security: Use bound SQL parameters in remaining greylisting and
+  white/blacklist admin operations.
+- Add SQL injection regression tests for command-line admin tools.
+
 6.7:
 
 - Security: Fix SQL injection by using bound SQL parameters. (#39)

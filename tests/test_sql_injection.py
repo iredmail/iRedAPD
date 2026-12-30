@@ -1,3 +1,7 @@
+import runpy
+import sys
+from pathlib import Path
+
 import pytest
 from sqlalchemy import create_engine
 
@@ -11,6 +15,16 @@ from plugins import greylisting
 
 ATTACKER_VALUE = "a@b.co'; DELETE FROM sentinel; --\"\\'%"
 DOMAIN_VALUE = 'not-local.example\';select"domain"from"domain"--"'
+ROOTDIR = Path(__file__).resolve().parents[1]
+
+
+def run_admin_script(monkeypatch, script, args, engine):
+    import tools as admin_tools
+
+    monkeypatch.setattr(sys, 'argv', [script] + args)
+    monkeypatch.setattr(utils, 'create_db_engine', lambda _db_name: engine)
+    monkeypatch.setattr(admin_tools, 'get_db_conn', lambda _db_name: None)
+    runpy.run_path(str(ROOTDIR / 'tools' / script), run_name='__main__')
 
 
 @pytest.fixture
@@ -245,3 +259,124 @@ def test_wblist_user_creation_binds_account(engine):
     assert row[3] == ATTACKER_VALUE
     assert record[0] is True
     assert record[1]["email"] == ATTACKER_VALUE
+
+
+def test_greylisting_admin_binds_account(monkeypatch, engine):
+    utils.execute_sql(
+        engine,
+        """CREATE TABLE greylisting (
+               account TEXT,
+               priority INTEGER,
+               sender TEXT,
+               sender_priority INTEGER,
+               active INTEGER
+           )""",
+    )
+    utils.execute_sql(engine, "CREATE TABLE sentinel (value TEXT)")
+    utils.execute_sql(engine, "INSERT INTO sentinel VALUES ('unchanged')")
+
+    run_admin_script(
+        monkeypatch,
+        'greylisting_admin.py',
+        ['--enable', '--from', '@.', '--to', ATTACKER_VALUE],
+        engine,
+    )
+
+    row = utils.execute_sql(engine, "SELECT account, sender, active FROM greylisting").fetchone()
+    sentinel = utils.execute_sql(engine, "SELECT value FROM sentinel").fetchone()
+    assert row == (ATTACKER_VALUE, '@.', 1)
+    assert sentinel[0] == 'unchanged'
+
+
+@pytest.mark.parametrize('account', ['user%name@example.com', '@.com'])
+def test_greylisting_admin_add_whitelist_binds_values(monkeypatch, engine, account):
+    utils.execute_sql(
+        engine,
+        "CREATE TABLE greylisting_whitelists (account TEXT, sender TEXT, comment TEXT)",
+    )
+    sender = 'sender%name@example.com'
+    queries = []
+    original_execute_sql = utils.execute_sql
+
+    def record_sql(engine, sql, params=None):
+        queries.append((sql, params))
+        return original_execute_sql(engine, sql, params=params)
+
+    monkeypatch.setattr(utils, 'execute_sql', record_sql)
+    run_admin_script(
+        monkeypatch,
+        'greylisting_admin.py',
+        ['--add-whitelist', '--from', sender, '--to', account],
+        engine,
+    )
+
+    row = original_execute_sql(
+        engine,
+        "SELECT account, sender, comment FROM greylisting_whitelists",
+    ).fetchone()
+    assert row == (account, sender, '')
+    assert queries == [(
+        """INSERT INTO greylisting_whitelists (account, sender, comment)
+                                             VALUES (:account, :sender, :comment)""",
+        {'account': account, 'sender': sender, 'comment': ''},
+    )]
+
+
+@pytest.mark.parametrize('outbound', [False, True])
+@pytest.mark.parametrize('blacklist', [False, True])
+def test_wblist_admin_delete_all_binds_user_id(monkeypatch, engine, outbound, blacklist):
+    utils.execute_sql(
+        engine,
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, priority INTEGER, policy_id INTEGER, email TEXT)",
+    )
+    utils.execute_sql(engine, "CREATE TABLE wblist (rid INTEGER, sid INTEGER, wb TEXT)")
+    utils.execute_sql(engine, "CREATE TABLE outbound_wblist (rid INTEGER, sid INTEGER, wb TEXT)")
+    account = 'user%name@example.com'
+    for user_id, email in [(1, account), (2, 'other@example.com')]:
+        utils.execute_sql(
+            engine,
+            "INSERT INTO users VALUES (:id, 5, 0, :email)",
+            params={'id': user_id, 'email': email},
+        )
+        for table in ['wblist', 'outbound_wblist']:
+            for wb in ['W', 'B']:
+                params = {'user_id': user_id, 'mailaddr_id': user_id * 10 + (wb == 'B'), 'wb': wb}
+                if table == 'outbound_wblist':
+                    sql = "INSERT INTO outbound_wblist VALUES (:mailaddr_id, :user_id, :wb)"
+                else:
+                    sql = "INSERT INTO wblist VALUES (:user_id, :mailaddr_id, :wb)"
+                utils.execute_sql(engine, sql, params=params)
+
+    queries = []
+    original_execute_sql = utils.execute_sql
+
+    def record_sql(engine, sql, params=None):
+        queries.append((sql, params))
+        return original_execute_sql(engine, sql, params=params)
+
+    monkeypatch.setattr(utils, 'execute_sql', record_sql)
+    args = ['--account', account, '--delete-all', '--blacklist' if blacklist else '--whitelist']
+    if outbound:
+        args.insert(0, '--outbound')
+    run_admin_script(monkeypatch, 'wblist_admin.py', args, engine)
+
+    table = 'outbound_wblist' if outbound else 'wblist'
+    column = 'sid' if outbound else 'rid'
+    wb = 'B' if blacklist else 'W'
+    delete_queries = [query for query in queries if query[0].startswith('DELETE')]
+    assert delete_queries == [(
+        "DELETE FROM {} WHERE {}=:user_id AND wb='{}'".format(table, column, wb),
+        {'user_id': 1},
+    )]
+
+    rows = original_execute_sql(
+        engine,
+        "SELECT rid, sid, wb FROM {} ORDER BY rid, sid, wb".format(table),
+    ).fetchall()
+    remaining_wb = 'W' if blacklist else 'B'
+    remaining_mailaddr_id = 10 + (remaining_wb == 'B')
+    if outbound:
+        expected = [(remaining_mailaddr_id, 1, remaining_wb), (20, 2, 'W'), (21, 2, 'B')]
+    else:
+        expected = [(1, remaining_mailaddr_id, remaining_wb), (2, 20, 'W'), (2, 21, 'B')]
+    assert rows == expected

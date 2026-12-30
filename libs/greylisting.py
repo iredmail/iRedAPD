@@ -73,7 +73,7 @@ def add_whitelist_sender(engine_iredapd, account, sender, comment=None):
     if not is_valid_sender(sender):
         return (False, 'INVALID_SENDER')
 
-    if utils.is_valid_amavisd_address(account) not in ['catchall', 'domain', 'subdomain', 'email']:
+    if utils.is_valid_amavisd_address(account) not in ['catchall', 'top_level_domain', 'domain', 'subdomain', 'email']:
         return (False, 'INVALID_ACCOUNT')
 
     comment = comment or ''

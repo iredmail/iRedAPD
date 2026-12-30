@@ -1,5 +1,5 @@
 __author__ = "Zhang Huangbin <zhb@iredmail.org>"
-__version__ = "6.7"
+__version__ = "6.8"
 
 
 SMTP_ACTIONS = {

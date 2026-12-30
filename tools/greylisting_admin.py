@@ -193,8 +193,6 @@ conn = get_db_conn('iredapd')
 # Connection cursor with SQLAlchemy
 engine_iredapd = create_db_engine('iredapd')
 
-gl_setting = lib_gl.get_gl_base_setting(account=rcpt, sender=sender)
-
 # Perform the operations
 if action == 'enable':
     logger.info("* Enable greylisting: {} -> {}".format(sender, rcpt))
@@ -311,10 +309,8 @@ elif action == 'list-whitelists':
         logger.info(repr(e))
 elif action == 'add-whitelist':
     # add whitelisted senders in `greylisting_whitelists` table.
-    try:
-        qr = conn.insert('greylisting_whitelists',
-                         account=rcpt,
-                         sender=sender)
-
-    except Exception as e:
-        logger.info(repr(e))
+    qr = lib_gl.add_whitelist_sender(engine_iredapd=engine_iredapd,
+                                     account=rcpt,
+                                     sender=sender)
+    if not qr[0]:
+        logger.info(qr[1])
